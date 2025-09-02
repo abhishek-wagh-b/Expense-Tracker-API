@@ -11,7 +11,10 @@ from .models import Expense
 from .serializers import RegisterSerializer, ExpenseSerializer
 
 
-# Auth
+# -------------------
+# AUTH VIEWS
+# -------------------
+
 @api_view(["POST"])
 def register(request):
     """
@@ -30,23 +33,35 @@ def login(request):
     """
     email = (request.data.get("email") or "").lower()
     password = request.data.get("password") or ""
+
     try:
         user = User.objects.get(email=email)
     except User.DoesNotExist:
         return Response({"detail": "Invalid credentials"}, status=400)
+
     if not user.check_password(password):
         return Response({"detail": "Invalid credentials"}, status=400)
+
     refresh = RefreshToken.for_user(user)
-    return Response({"access": str(refresh.access_token), "refresh": str(refresh)})
+    return Response(
+        {"access": str(refresh.access_token), "refresh": str(refresh)},
+        status=200
+    )
 
 
-# Permissions
+# -------------------
+# PERMISSIONS
+# -------------------
+
 class IsOwner(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):
         return obj.user == request.user
 
 
-# Expenses CRUD
+# -------------------
+# EXPENSE CRUD
+# -------------------
+
 class ExpenseViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwner]
@@ -55,6 +70,7 @@ class ExpenseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Expense.objects.filter(user=self.request.user)
         q = self.request.query_params
+
         if q.get("startDate"):
             qs = qs.filter(date__gte=q.get("startDate"))
         if q.get("endDate"):
@@ -65,13 +81,17 @@ class ExpenseViewSet(viewsets.ModelViewSet):
             qs = qs.filter(amount__gte=q.get("minAmount"))
         if q.get("maxAmount"):
             qs = qs.filter(amount__lte=q.get("maxAmount"))
+
         return qs
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
 
-# Monthly Summary
+# -------------------
+# MONTHLY SUMMARY
+# -------------------
+
 class MonthlySummaryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -83,9 +103,11 @@ class MonthlySummaryView(APIView):
             .annotate(total=Sum("amount"))
             .order_by("month", "category")
         )
+
         out = {}
         for r in rows:
             key = r["month"].strftime("%Y-%m")
             out.setdefault(key, {})
             out[key][r["category"]] = float(r["total"])
-        return Response(out)
+
+        return Response(out, status=200)
